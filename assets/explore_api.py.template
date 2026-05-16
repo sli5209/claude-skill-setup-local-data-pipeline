@@ -1,0 +1,160 @@
+"""{{SITE_NAME}} API 結構探勘工具.
+
+執行:
+    uv run python scripts/explore_{{SITE_KEY}}.py
+
+目標:
+  * 載入 .auth/{{SITE_KEY}}.json 取得登入狀態
+  * 用 Playwright 走訪指定頁面(列表 → 點進一筆 → 滑到底)
+  * 監聽所有 XHR / fetch 請求,把 api.{{SITE_DOMAIN}} 的:
+      - request URL + 完整 query string
+      - request headers(含 Authorization Bearer JWT)
+      - response body(JSON 結構)
+    都存到 .auth/{{SITE_KEY}}_api_samples/<idx>_<endpoint>.json
+  * 看那些 JSON 樣本,就能設計正式 scraper 而不用亂猜
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+from playwright.sync_api import Response, sync_playwright
+from rich.console import Console
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+AUTH_DIR = PROJECT_ROOT / ".auth"
+SAMPLES_DIR = AUTH_DIR / "{{SITE_KEY}}_api_samples"
+STATE_FILE = AUTH_DIR / "{{SITE_KEY}}.json"
+
+# 要走訪的入口 URL(改成你要探勘的列表頁)
+START_URL = "{{START_URL}}"
+
+# 只保留來自這些 host 的 API call(api.example.com 之類)
+API_HOST_FILTER = "{{API_HOST}}"   # 例如 "api.vocus.cc"
+
+console = Console()
+
+
+def _safe_name(url: str) -> str:
+    s = re.sub(r"^https?://", "", url)
+    s = re.sub(r"[^a-zA-Z0-9_\-./]", "_", s)
+    s = s.replace("/", "__")
+    return s[:200]
+
+
+def main() -> int:
+    if not STATE_FILE.exists():
+        console.print(f"[red]找不到 {STATE_FILE},先跑 login_{{SITE_KEY}}.py[/]")
+        return 1
+
+    SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
+    for f in SAMPLES_DIR.glob("*.json"):
+        f.unlink()
+
+    captured: list[dict] = []
+
+    def on_response(response: Response) -> None:
+        url = response.url
+        if API_HOST_FILTER not in url:
+            return
+        # 略過 logs / metrics / events 等噪音
+        if any(x in url for x in ("/api/logs", "/api/events", "/api/metrics")):
+            return
+
+        try:
+            body_text = response.text()
+        except Exception:
+            body_text = "<failed to read body>"
+        try:
+            body_json = json.loads(body_text) if body_text else None
+        except Exception:
+            body_json = None
+
+        record = {
+            "url": url,
+            "method": response.request.method,
+            "status": response.status,
+            "request_headers": dict(response.request.headers),
+            "response_headers": dict(response.headers),
+            "body_text": body_text[:5000] if not body_json else None,
+            "body_json": body_json,
+        }
+        captured.append(record)
+        idx = len(captured)
+        fname = SAMPLES_DIR / f"{idx:03d}_{_safe_name(url)}.json"
+        fname.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    with sync_playwright() as p:
+        context = p.chromium.launch_persistent_context(
+            user_data_dir=str(AUTH_DIR / "edge-profile-{{SITE_KEY}}"),
+            channel="msedge",
+            headless=False,
+            viewport={"width": 1400, "height": 900},
+            locale="zh-TW",
+            args=["--disable-blink-features=AutomationControlled"],
+            ignore_default_args=["--enable-automation"],
+        )
+        # 套用 cookies
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if state.get("cookies"):
+            context.add_cookies(state["cookies"])
+
+        page = context.pages[0] if context.pages else context.new_page()
+        page.on("response", on_response)
+
+        console.print(f"→ {START_URL}")
+        page.goto(START_URL, wait_until="networkidle", timeout=60000)
+        time.sleep(2)
+
+        # 捲頁觸發 lazy load(可調)
+        console.print("→ 捲動 5 次觸發載入更多")
+        for _ in range(5):
+            page.mouse.wheel(0, 5000)
+            time.sleep(1.5)
+
+        # 找一個內容連結點進去(可改成具體 selector)
+        links = page.eval_on_selector_all(
+            "a[href*='/{{ARTICLE_PATH}}/']",
+            "els => Array.from(new Set(els.map(e => e.href))).slice(0, 5)",
+        )
+        console.print(f"\n找到 {len(links)} 個內容連結")
+        for a in links:
+            console.print(f"  {a}")
+
+        if links:
+            console.print(f"\n→ 點進第一個:{links[0]}")
+            page.goto(links[0], wait_until="networkidle", timeout=60000)
+            time.sleep(3)
+            for _ in range(5):
+                page.mouse.wheel(0, 5000)
+                time.sleep(1.5)
+
+        context.close()
+
+    # 結果摘要
+    console.print(f"\n[green]OK[/] 共抓到 [bold]{len(captured)}[/] 個 API 請求")
+    console.print(f"[green]OK[/] 樣本存到 [bold]{SAMPLES_DIR}[/]\n")
+
+    console.print("[bold]Endpoint 列表(去重):[/]")
+    seen: dict[str, dict] = {}
+    for r in captured:
+        endpoint = re.sub(r"\?.*$", "", r["url"]).replace(f"https://{API_HOST_FILTER}", "")
+        endpoint = re.sub(r"/[0-9a-f]{24}", "/{id}", endpoint)
+        key = f"{r['method']} {endpoint}"
+        if key not in seen:
+            seen[key] = r
+    for key in seen:
+        console.print(f"  {key}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

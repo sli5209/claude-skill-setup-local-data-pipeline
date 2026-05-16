@@ -1,0 +1,14 @@
+# OS 雜物
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 編輯器
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 個人測試輸出(skill 本身不應該產生這些,但保險)
+.test_output/
+tmp/

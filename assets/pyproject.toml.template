@@ -1,0 +1,58 @@
+[project]
+name = "{{PACKAGE_NAME}}"
+version = "0.1.0"
+description = "{{PROJECT_DESCRIPTION}}"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # 設定 / 環境
+    "python-dotenv>=1.0.1",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+
+    # 資料庫
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2.3",       # PostgreSQL driver(取代舊版 psycopg2)
+
+    # 爬蟲
+    "httpx>=0.28.0",                # HTTP client
+    "playwright>=1.49.0",           # 瀏覽器自動化
+    "selectolax>=0.3.27",           # 快速 HTML parser
+    "markdownify>=0.13.1",          # HTML → Markdown
+    "tenacity>=9.0.0",              # 失敗重試
+
+    # CLI
+    "typer>=0.13.0",                # 命令列工具框架
+    "rich>=13.9.0",                 # 漂亮 terminal 輸出
+
+    # 排程(本地用)
+    "apscheduler>=3.10.4",
+]
+
+[project.scripts]
+{{CLI_NAME}} = "{{PACKAGE_NAME}}.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{PACKAGE_NAME}}"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

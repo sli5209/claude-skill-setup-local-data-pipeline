@@ -1,0 +1,30 @@
+# 預設文字檔自動處理換行
+* text=auto eol=lf
+
+# 強制 LF(這些檔案在雲端 Linux 跑)
+*.py text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
+
+# Windows 批次檔保留 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二進位檔
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.sqlite binary
+*.db binary

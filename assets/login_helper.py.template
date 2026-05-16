@@ -1,0 +1,111 @@
+"""{{SITE_NAME}} 登入小助手 — 開瀏覽器讓使用者手動登入,然後把 cookie 存起來.
+
+使用方式:
+    uv run python scripts/login_{{SITE_KEY}}.py
+
+執行後會:
+  1. 開啟 Edge 視窗(用持久化使用者設定檔,模擬真實安裝)導到 {{SITE_URL}}
+  2. 使用者正常登入(Google 登入 / Email 都可以)
+  3. 回到 terminal 按 Enter
+  4. cookies + localStorage 存到 .auth/{{SITE_KEY}}.json(已 gitignore)
+
+之後爬蟲只要載入這檔案就是登入狀態,不用再碰登入頁、不用碰 Google 密碼.
+
+設計重點(三層防偵測,缺一不可):
+  * channel="msedge":避開 Win11 Smart App Control 擋未簽章 Chromium
+  * launch_persistent_context + user_data_dir:模擬真實 Edge 安裝
+  * ignore_default_args=["--enable-automation"]:移除自動化旗標,
+    navigator.webdriver 看起來像真實瀏覽器
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+from rich.console import Console
+from rich.prompt import Prompt
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+AUTH_DIR = PROJECT_ROOT / ".auth"
+STATE_FILE = AUTH_DIR / "{{SITE_KEY}}.json"
+USER_DATA_DIR = AUTH_DIR / "edge-profile-{{SITE_KEY}}"
+
+console = Console()
+
+
+def main() -> int:
+    AUTH_DIR.mkdir(exist_ok=True)
+
+    console.rule("[bold cyan]{{SITE_NAME}} 登入小助手")
+    console.print(
+        "1. 等下會自動開啟 Edge 視窗(模擬真實安裝),導到 {{SITE_URL}}\n"
+        "2. [bold]你在那個視窗正常登入[/](Google 登入 / Email 都可以)\n"
+        "3. 登入完成 → 回來這個 terminal → 按 Enter\n"
+        "4. 我會自動把登入狀態存起來,瀏覽器會關閉\n"
+    )
+    console.print(
+        f"[dim]Profile 目錄: {USER_DATA_DIR}\n"
+        f"Cookie 輸出: {STATE_FILE}[/]\n"
+    )
+
+    with sync_playwright() as p:
+        context = p.chromium.launch_persistent_context(
+            user_data_dir=str(USER_DATA_DIR),
+            channel="msedge",
+            headless=False,
+            viewport=None,
+            locale="zh-TW",
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--start-maximized",
+            ],
+            ignore_default_args=["--enable-automation"],
+        )
+
+        page = context.pages[0] if context.pages else context.new_page()
+        console.print("[dim]→ 開啟 {{SITE_URL}} ...[/]")
+        page.goto("{{SITE_URL}}", wait_until="domcontentloaded")
+
+        console.print()
+        console.rule("[yellow]請在剛開啟的視窗完成登入,完成後回來這裡")
+        Prompt.ask("\n[bold green]登入完成後按 Enter 繼續[/]", default="")
+
+        # 找一個還在目標網域的分頁
+        target_page = None
+        for pg in context.pages:
+            if "{{SITE_DOMAIN}}" in pg.url:
+                target_page = pg
+                break
+        if target_page:
+            console.print(f"\n[dim]目前頁面: {target_page.url}[/]")
+        else:
+            console.print("[red]⚠ 目前沒有任何 {{SITE_DOMAIN}} 分頁,可能登入未完成[/]")
+
+        # 儲存 storage state
+        context.storage_state(path=str(STATE_FILE))
+
+        # 顯示抓到的 cookie 名稱(不印 value)
+        cookies = context.cookies()
+        console.print(f"\n[green]✓[/] 已儲存登入狀態到 [bold]{STATE_FILE}[/]")
+        console.print(f"[green]✓[/] 取得 {len(cookies)} 個 cookies")
+        site_cookies = [c["name"] for c in cookies if "{{SITE_DOMAIN}}" in c["domain"]]
+        if site_cookies:
+            console.print(f"  {{SITE_DOMAIN}} 網域 cookie:{', '.join(site_cookies)}")
+        else:
+            console.print(
+                "[yellow]  ⚠ 沒抓到 {{SITE_DOMAIN}} 網域的 cookie,可能登入沒成功[/]"
+            )
+
+        context.close()
+
+    console.print(
+        "\n[bold green]完成![/] 之後爬蟲會自動載入這個檔案,你不用再做這步,"
+        "除非 cookies 過期(通常幾週後)。"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
