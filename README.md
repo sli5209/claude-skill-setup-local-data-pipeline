@@ -28,7 +28,7 @@
 ```powershell
 # 假設你的 Claude 個人 skills 在 ~/.claude/skills/
 cd "$env:USERPROFILE\.claude\skills"
-git clone https://github.com/<your-username>/claude-skill-setup-local-data-pipeline.git setup-local-data-pipeline
+git clone https://github.com/sli5209/claude-skill-setup-local-data-pipeline.git setup-local-data-pipeline
 ```
 
 ### 方式 2:Symlink(repo 放別處)
@@ -36,7 +36,7 @@ git clone https://github.com/<your-username>/claude-skill-setup-local-data-pipel
 ```powershell
 # Repo 放專案目錄
 cd "D:\code"
-git clone https://github.com/<your-username>/claude-skill-setup-local-data-pipeline.git
+git clone https://github.com/sli5209/claude-skill-setup-local-data-pipeline.git
 # 建 junction 指回 skills 目錄
 New-Item -ItemType Junction `
     -Path "$env:USERPROFILE\.claude\skills\setup-local-data-pipeline" `
